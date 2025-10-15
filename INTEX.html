@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Snake: Mario y Pac-Man</title>
+    <!-- Carga de Tailwind CSS para un estilo base moderno y responsivo -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Configuración del font Inter (opcional, para una mejor tipografía) -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #1f2937; /* Fondo oscuro */
+        }
+
+        /* Estilo para el Canvas con tema de Mario Bros (Patrón de Ladrillos/Suelo) */
+        #gameCanvas {
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.5);
+            border: 8px solid #4caf50; /* Borde verde como tubería de Mario */
+            border-radius: 12px;
+            /* Patrón de Ladrillos de Mario */
+            background-color: #a0522d; /* Ladrillo base */
+            background-image: repeating-linear-gradient(
+                45deg,
+                #c17d3d 0px,
+                #c17d3d 40px,
+                #a0522d 40px,
+                #a0522d 80px
+            );
+            transition: all 0.3s ease;
+        }
+
+        /* Estilo para el mensaje de inicio/fin de juego */
+        #messageBox {
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.5s ease;
+            transform: scale(0.9);
+        }
+
+        #messageBox.active {
+            opacity: 1;
+            pointer-events: auto;
+            transform: scale(1);
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-4">
+
+    <div class="flex flex-col items-center bg-gray-800 p-6 sm:p-10 rounded-xl shadow-2xl max-w-lg w-full">
+        <h1 class="text-3xl sm:text-4xl font-bold text-yellow-400 mb-2">SNAKE PAC-MAN</h1>
+        <p class="text-gray-300 mb-6 text-center">¡Come las monedas y evita chocar!</p>
+
+        <!-- Contenedor del Canvas y el Mensaje Overlay -->
+        <div class="relative">
+            <canvas id="gameCanvas" width="400" height="400" class="mx-auto"></canvas>
+
+            <div id="messageBox" class="absolute inset-0 bg-black bg-opacity-70 flex flex-col items-center justify-center rounded-lg active">
+                <h2 id="messageTitle" class="text-3xl font-extrabold text-white mb-4">Presiona una tecla de flecha para empezar</h2>
+                <button id="startButton" class="px-6 py-3 bg-green-500 hover:bg-green-600 text-white font-bold rounded-full shadow-lg transition duration-300 transform hover:scale-105">
+                    Empezar Juego
+                </button>
+                <p id="scoreMessage" class="mt-4 text-xl text-yellow-400 font-mono"></p>
+            </div>
+        </div>
+
+        <!-- Panel de Puntuación -->
+        <div class="flex justify-between w-full mt-6 px-4">
+            <span class="text-xl font-semibold text-white">Puntuación: <span id="scoreDisplay" class="text-yellow-400">0</span></span>
+            <span class="text-xl font-semibold text-white">Velocidad: <span id="speedDisplay" class="text-blue-400">Normal</span></span>
+        </div>
+
+        <!-- Controles para móvil/touch (opcional, pero buena práctica) -->
+        <div class="mt-8 grid grid-cols-3 gap-2 w-48 sm:hidden">
+            <button data-dir="up" class="col-start-2 bg-gray-700 p-3 rounded-lg text-white text-xl shadow-md hover:bg-gray-600 transition duration-150">↑</button>
+            <button data-dir="left" class="bg-gray-700 p-3 rounded-lg text-white text-xl shadow-md hover:bg-gray-600 transition duration-150">←</button>
+            <button data-dir="down" class="col-start-2 bg-gray-700 p-3 rounded-lg text-white text-xl shadow-md hover:bg-gray-600 transition duration-150">↓</button>
+            <button data-dir="right" class="bg-gray-700 p-3 rounded-lg text-white text-xl shadow-md hover:bg-gray-600 transition duration-150">→</button>
+        </div>
+    </div>
+
+    <script>
+        // --- VARIABLES DEL JUEGO ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const TILE_COUNT = 20; // Cuadrícula de 20x20
+        const TILE_SIZE = canvas.width / TILE_COUNT; // Tamaño de cada baldosa (20px)
+        const INITIAL_SPEED = 150; // Milisegundos por movimiento
+
+        let snake;
+        let food;
+        let dx = 1; // Dirección X (1: derecha, -1: izquierda)
+        let dy = 0; // Dirección Y (1: abajo, -1: arriba)
+        let changingDirection = false; // Bandera para evitar giros dobles en un tick
+        let score = 0;
+        let gameLoopInterval;
+        let currentSpeed = INITIAL_SPEED;
+        let isRunning = false;
+        let gameStarted = false;
+
+        // --- REFERENCIAS DE UI ---
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const speedDisplay = document.getElementById('speedDisplay');
+        const messageBox = document.getElementById('messageBox');
+        const messageTitle = document.getElementById('messageTitle');
+        const scoreMessage = document.getElementById('scoreMessage');
+        const startButton = document.getElementById('startButton');
+
+        // --- FUNCIONES DE INICIALIZACIÓN ---
+
+        function initGame() {
+            // Posición inicial de la serpiente (en el centro)
+            snake = [
+                { x: Math.floor(TILE_COUNT / 2), y: Math.floor(TILE_COUNT / 2) }
+            ];
+            dx = 1;
+            dy = 0;
+            score = 0;
+            currentSpeed = INITIAL_SPEED;
+            changingDirection = false;
+            isRunning = true;
+            gameStarted = true;
+
+            // Coloca la comida inicial
+            createFood();
+
+            // Actualiza la UI
+            scoreDisplay.textContent = score;
+            speedDisplay.textContent = 'Normal';
+            updateSpeedDisplay();
+
+            // Oculta la caja de mensajes
+            messageBox.classList.remove('active');
+
+            // Inicia el bucle de juego
+            startGameLoop();
+        }
+
+        function startGameLoop() {
+            // Limpia cualquier bucle existente
+            if (gameLoopInterval) {
+                clearInterval(gameLoopInterval);
+            }
+            gameLoopInterval = setInterval(gameLoop, currentSpeed);
+        }
+
+        // --- LÓGICA DEL JUEGO ---
+
+        function gameLoop() {
+            if (!isRunning) return;
+
+            changingDirection = false; // Permite un nuevo cambio de dirección
+
+            if (checkGameOver()) {
+                gameOver();
+                return;
+            }
+
+            advanceSnake();
+            drawGame();
+        }
+
+        function advanceSnake() {
+            // Crea la nueva cabeza
+            const head = { x: snake[0].x + dx, y: snake[0].y + dy };
+
+            // Añade la nueva cabeza al inicio del array
+            snake.unshift(head);
+
+            // Verifica si la serpiente ha comido
+            if (head.x === food.x && head.y === food.y) {
+                score++;
+                scoreDisplay.textContent = score;
+                createFood(); // Genera nueva comida
+                increaseSpeed(); // Aumenta la velocidad
+
+                // La serpiente NO se acorta (simula el crecimiento)
+            } else {
+                // La serpiente se acorta si no come
+                snake.pop();
+            }
+        }
+
+        function createFood() {
+            let newFoodPos;
+            do {
+                newFoodPos = {
+                    x: Math.floor(Math.random() * TILE_COUNT),
+                    y: Math.floor(Math.random() * TILE_COUNT)
+                };
+            } while (isFoodOnSnake(newFoodPos)); // Asegura que la comida no aparezca sobre la serpiente
+
+            food = newFoodPos;
+        }
+
+        function isFoodOnSnake(pos) {
+            return snake.some(part => part.x === pos.x && part.y === pos.y);
+        }
+
+        function checkGameOver() {
+            const head = snake[0];
+
+            // Colisión contra sí mismo (comienza en el 4to segmento para evitar chequeo inmediato)
+            for (let i = 1; i < snake.length; i++) {
+                if (head.x === snake[i].x && head.y === snake[i].y) return true;
+            }
+
+            // Colisión contra las paredes
+            const hitLeftWall = head.x < 0;
+            const hitRightWall = head.x >= TILE_COUNT;
+            const hitTopWall = head.y < 0;
+            const hitBottomWall = head.y >= TILE_COUNT;
+
+            return hitLeftWall || hitRightWall || hitTopWall || hitBottomWall;
+        }
+
+        function gameOver() {
+            isRunning = false;
+            clearInterval(gameLoopInterval);
+
+            // Muestra la caja de mensajes de fin de juego
+            messageTitle.textContent = "¡FIN DEL JUEGO!";
+            scoreMessage.textContent = `Puntuación Final: ${score}`;
+            startButton.textContent = "Jugar de Nuevo";
+            messageBox.classList.add('active');
+        }
+
+        function increaseSpeed() {
+            // La velocidad aumenta cada 3 puntos (se reduce el tiempo de intervalo)
+            if (score % 3 === 0 && currentSpeed > 50) {
+                currentSpeed -= 15; // Aumenta la velocidad
+                startGameLoop(); // Reinicia el intervalo con la nueva velocidad
+                updateSpeedDisplay();
+            }
+        }
+
+        function updateSpeedDisplay() {
+            let speedText;
+            if (currentSpeed <= 70) {
+                speedText = '¡RÁPIDO!';
+            } else if (currentSpeed <= 100) {
+                speedText = 'Rápido';
+            } else {
+                speedText = 'Normal';
+            }
+            speedDisplay.textContent = speedText;
+        }
+
+
+        // --- FUNCIONES DE DIBUJO (RENDERIZADO) ---
+
+        function drawGame() {
+            // Limpia el canvas para el próximo frame
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Dibuja la comida (Moneda de Mario)
+            drawFood();
+
+            // Dibuja la serpiente
+            drawSnake();
+
+            // Dibuja la cuadrícula (opcional, ayuda visual)
+            // drawGrid();
+        }
+
+        function drawFood() {
+            const centerX = food.x * TILE_SIZE + TILE_SIZE / 2;
+            const centerY = food.y * TILE_SIZE + TILE_SIZE / 2;
+            const radius = TILE_SIZE / 2.5;
+
+            // Círculo principal (Moneda)
+            ctx.fillStyle = '#ffc300'; // Amarillo dorado
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, radius, 0, 2 * Math.PI);
+            ctx.fill();
+
+            // "Brillo" de la moneda
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+            ctx.beginPath();
+            ctx.arc(centerX - radius / 3, centerY - radius / 3, radius / 3, 0, 2 * Math.PI);
+            ctx.fill();
+        }
+
+        function drawSnake() {
+            // Dibuja la cabeza (Pac-Man)
+            const head = snake[0];
+            const headX = head.x * TILE_SIZE + TILE_SIZE / 2;
+            const headY = head.y * TILE_SIZE + TILE_SIZE / 2;
+            const radius = TILE_SIZE / 2;
+
+            ctx.fillStyle = '#ffdd00'; // Amarillo brillante de Pac-Man
+            ctx.beginPath();
+
+            // Calcula el ángulo de la boca basándose en la dirección
+            let startAngle, endAngle;
+            const mouthGap = (Math.PI / 4) * (Math.sin(Date.now() / 100) * 0.5 + 1.5); // Boca que se abre/cierra
+
+            if (dx === 1) { // Derecha
+                startAngle = mouthGap;
+                endAngle = 2 * Math.PI - mouthGap;
+            } else if (dx === -1) { // Izquierda
+                startAngle = Math.PI + mouthGap;
+                endAngle = Math.PI - mouthGap;
+            } else if (dy === -1) { // Arriba
+                startAngle = 1.5 * Math.PI + mouthGap;
+                endAngle = 1.5 * Math.PI - mouthGap;
+            } else if (dy === 1) { // Abajo
+                startAngle = 0.5 * Math.PI + mouthGap;
+                endAngle = 0.5 * Math.PI - mouthGap;
+            } else { // Quieto/Inicio
+                startAngle = 0; endAngle = 2 * Math.PI;
+            }
+
+            // Dibuja el arco
+            ctx.arc(headX, headY, radius, startAngle, endAngle, dx === -1 || dy === -1); // Antihorario si va a la izquierda/arriba
+            ctx.lineTo(headX, headY); // Cierra la boca al centro
+            ctx.fill();
+
+            // Dibuja el cuerpo
+            for (let i = 1; i < snake.length; i++) {
+                // Color y forma de bloque clásico
+                ctx.fillStyle = '#ff6347'; // Rojo (color de un enemigo de Pac-Man/contraste)
+                ctx.fillRect(snake[i].x * TILE_SIZE, snake[i].y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+                ctx.strokeStyle = '#c62828'; // Borde oscuro
+                ctx.strokeRect(snake[i].x * TILE_SIZE, snake[i].y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+            }
+        }
+
+
+        // --- MANEJO DE ENTRADA (TECLADO Y TOUCH) ---
+
+        document.addEventListener('keydown', changeDirection);
+        startButton.addEventListener('click', () => {
+             if (!gameStarted) {
+                initGame();
+             } else {
+                initGame();
+             }
+        });
+
+        // Manejo de botones táctiles (para dispositivos móviles)
+        document.querySelectorAll('[data-dir]').forEach(button => {
+            button.addEventListener('click', (e) => {
+                const direction = e.currentTarget.dataset.dir;
+                handleTouchDirection(direction);
+            });
+        });
+
+        function handleTouchDirection(direction) {
+            let newDx = 0;
+            let newDy = 0;
+
+            if (direction === 'up' && dy === 0) {
+                newDy = -1;
+            } else if (direction === 'down' && dy === 0) {
+                newDy = 1;
+            } else if (direction === 'left' && dx === 0) {
+                newDx = -1;
+            } else if (direction === 'right' && dx === 0) {
+                newDx = 1;
+            }
+
+            // Inicia el juego si no ha empezado
+            if (!gameStarted && (newDx !== 0 || newDy !== 0)) {
+                initGame();
+            }
+
+            // Cambia la dirección si es un movimiento válido
+            if ((newDx !== 0 || newDy !== 0) && !changingDirection) {
+                dx = newDx;
+                dy = newDy;
+                changingDirection = true;
+            }
+        }
+
+
+        function changeDirection(event) {
+            const keyPressed = event.key;
+            const LEFT_KEY = 'ArrowLeft';
+            const RIGHT_KEY = 'ArrowRight';
+            const UP_KEY = 'ArrowUp';
+            const DOWN_KEY = 'ArrowDown';
+
+            // Si el juego no ha empezado y se presiona una flecha, inicia el juego
+            if (!gameStarted && (keyPressed === UP_KEY || keyPressed === DOWN_KEY || keyPressed === LEFT_KEY || keyPressed === RIGHT_KEY)) {
+                initGame();
+                return;
+            }
+
+            if (changingDirection) return;
+            changingDirection = true; // Establece la bandera para evitar giros múltiples
+
+            const goingUp = dy === -1;
+            const goingDown = dy === 1;
+            const goingRight = dx === 1;
+            const goingLeft = dx === -1;
+
+            if (keyPressed === LEFT_KEY && !goingRight) {
+                dx = -1;
+                dy = 0;
+            } else if (keyPressed === UP_KEY && !goingDown) {
+                dx = 0;
+                dy = -1;
+            } else if (keyPressed === RIGHT_KEY && !goingLeft) {
+                dx = 1;
+                dy = 0;
+            } else if (keyPressed === DOWN_KEY && !goingUp) {
+                dx = 0;
+                dy = 1;
+            }
+        }
+
+        // --- INICIO AL CARGAR ---
+        window.onload = function() {
+            // Dibuja el estado inicial (el Pac-Man quieto en el centro)
+            snake = [{ x: Math.floor(TILE_COUNT / 2), y: Math.floor(TILE_COUNT / 2) }];
+            drawGame();
+        };
+
+    </script>
+</body>
+</html>
